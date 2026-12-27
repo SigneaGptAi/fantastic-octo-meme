@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d0a"><meta name="description" content="BlackEye OS - aplicație web pentru cameră, captură și observare.">
+<link rel="manifest" href="manifest.json"><title>BlackEye OS</title>
+<style>
+:root{--bg:#080d0a;--panel:#101914;--line:#24372b;--green:#9cff79;--muted:#9aab9e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eaf3eb;font:15px system-ui,Arial,sans-serif}
+header{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line);background:#0b120d}
+.brand{font-weight:900;letter-spacing:2px}.brand span{color:var(--green)}button,select{background:#17251b;color:#eff8f0;border:1px solid #38513e;border-radius:10px;padding:12px 14px;font-weight:650;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+main{max-width:1100px;margin:auto;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px}
+.viewer{background:#020403;border:1px solid var(--line);border-radius:16px;overflow:hidden;position:relative;min-height:320px;display:grid;place-items:center}
+video{width:100%;height:100%;max-height:68vh;object-fit:contain;background:#020403;transform-origin:center}
+#placeholder{padding:40px;text-align:center;color:var(--muted)}
+.overlay{position:absolute;inset:12px 14px auto;display:flex;justify-content:space-between;pointer-events:none;font-size:12px;color:var(--green);text-shadow:0 1px 3px #000}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.controls button{flex:1;min-width:100px}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;height:max-content}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:1px;color:var(--green);margin:4px 0 12px}
+.field{margin:14px 0}.field label{display:flex;justify-content:space-between;color:#cbd8cd;margin-bottom:7px;font-size:13px}
+input[type=range]{width:100%;accent-color:#9cff79}select{width:100%}.status{color:var(--muted);font-size:12px;line-height:1.5;margin-top:10px}
+.gallery{grid-column:1/-1;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px}
+#items{display:flex;gap:10px;overflow:auto}.thumb{width:120px;flex:none}.thumb img{width:120px;height:76px;object-fit:cover;border-radius:8px}.thumb a{color:var(--green);font-size:12px}
+.notice{color:#d8e6d9;background:#152019;border:1px solid #34483a;border-radius:10px;padding:10px;font-size:12px;line-height:1.5;margin-top:12px}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:9px}.side{grid-row:2}.gallery{grid-column:1}.viewer{min-height:250px}video{max-height:55vh}}
+</style></head>
+<body>
+<header><div class="brand">BLACK<span>EYE</span> OS <small style="font-size:10px;color:#91a294">V1.0</small></div><button id="install" hidden>Instalează aplicația</button></header>
+<main>
+<section>
+<div class="viewer" id="viewer">
+<video id="video" autoplay playsinline muted hidden></video>
+<div id="placeholder"><div style="font-size:42px">◉</div><b>BLACK EYE CAMERA</b><p>Pornește camera pentru imagine live.</p><button id="start">Pornește camera</button></div>
+<div class="overlay"><span id="modeLabel">DAY MODE</span><span id="clock">LIVE · --:--:--</span></div>
+</div>
+<div class="controls">
+<button id="photo" disabled>◎ Fotografie</button><button id="record" disabled>● Înregistrare</button><button id="flip" disabled>↻ Schimbă camera</button><button id="stop" disabled>■ Oprește</button>
+</div>
+<div class="notice">Imaginea provine direct de la camera dispozitivului. Efectele Night/Space sunt procesări vizuale software, nu termoviziune sau vedere reală în infraroșu.</div>
+</section>
+<aside class="side">
+<h2>Moduri de imagine</h2>
+<div class="field"><label for="mode">Profil</label><select id="mode"><option value="day">Day / Natural</option><option value="green">Night · Classic Green</option><option value="white">Night · White Phosphor</option><option value="color">Low Light · Color</option><option value="space">Space · Contrast</option><option value="mono">Monocrom</option></select></div>
+<div class="field"><label>Zoom digital <b id="zoomVal">1.0×</b></label><input id="zoom" type="range" min="1" max="8" step=".1" value="1"></div>
+<div class="field"><label>Luminozitate <b id="brightVal">100%</b></label><input id="bright" type="range" min="50" max="200" value="100"></div>
+<div class="field"><label>Contrast <b id="contrastVal">100%</b></label><input id="contrast" type="range" min="50" max="250" value="100"></div>
+<div class="field"><label>Saturație <b id="satVal">100%</b></label><input id="sat" type="range" min="0" max="200" value="100"></div>
+<div class="field"><label>Rezoluție solicitată</label><select id="resolution"><option value="1280,720">HD · 720p</option><option value="1920,1080">Full HD · 1080p</option><option value="640,480">VGA · 480p</option></select></div>
+<div class="controls"><button id="reset">Resetează imaginea</button></div>
+<div class="status" id="status">Cameră oprită. Permite accesul la cameră când browserul solicită.</div>
+</aside>
+<section class="gallery"><h2>Galerie locală</h2><div id="items"><span class="status">Fotografiile și videoclipurile realizate în această sesiune vor apărea aici.</span></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), video=$('video');
+let stream=null,recorder=null,chunks=[],facing='environment',deferred=null;
+const status=t=>$('status').textContent=t;
+function filter(){let mode=$('mode').value,b=+$('bright').value,c=+$('contrast').value,s=+$('sat').value;
+let extra={day:'',green:'sepia(1) hue-rotate(65deg) saturate(2.2)',white:'grayscale(1) contrast(1.45)',color:'saturate(1.7) contrast(1.2)',space:'saturate(.55) contrast(1.8) brightness(1.1)',mono:'grayscale(1)'}[mode];
+video.style.filter=`brightness(${b}%) contrast(${c}%) saturate(${s}%) ${extra}`;video.style.transform=`scale(${$('zoom').value})`;
+$('modeLabel').textContent=$('mode').selectedOptions[0].text.toUpperCase();
+$('zoomVal').textContent=(+$('zoom').value).toFixed(1)+'×';$('brightVal').textContent=b+'%';$('contrastVal').textContent=c+'%';$('satVal').textContent=s+'%';
+}
+['mode','zoom','bright','contrast','sat'].forEach(id=>$(id).addEventListener('input',filter));
+$('reset').onclick=()=>{['zoom','bright','contrast','sat'].forEach((id,i)=>$(id).value=[1,100,100,100][i]);$('mode').value='day';filter()};
+async function start(){
+ try{if(stream)stream.getTracks().forEach(t=>t.stop());
+ const [w,h]=$('resolution').value.split(',').map(Number);
+ stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:w},height:{ideal:h}}});
+ video.srcObject=stream;video.hidden=false;$('placeholder').hidden=true;
+ ['photo','record','flip','stop'].forEach(id=>$(id).disabled=false);
+ const track=stream.getVideoTracks()[0],s=track.getSettings();status(`Camera activă · ${s.width||'?'}×${s.height||'?'} · ${s.facingMode||facing}`);
+ filter();
+ }catch(e){status('Nu am putut porni camera: '+e.message+'. Verifică permisiunile și folosește HTTPS sau localhost.')}
+}
+$('start').onclick=start;
+$('stop').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;$('placeholder').hidden=false;['photo','record','flip','stop'].forEach(id=>$(id).disabled=true);status('Camera oprită.')};
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';start()};
+function canvasFrame(){let c=document.createElement('canvas'),w=video.videoWidth,h=video.videoHeight;if(!w||!h)throw Error('Imaginea nu este încă disponibilă');c.width=w;c.height=h;let x=c.getContext('2d'),z=+$('zoom').value,cw=w/z,ch=h/z;x.filter=video.style.filter;x.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,w,h);return c}
+function addItem(url,name){let wrap=document.createElement('div');wrap.className='thumb';let img=document.createElement('img');img.src=url;let a=document.createElement('a');a.href=url;a.download=name;a.textContent='Descarcă '+name;wrap.append(img,a);$('items').prepend(wrap)}
+$('photo').onclick=()=>{try{let c=canvasFrame(),url=c.toDataURL('image/jpeg',.92),name='blackeye-'+Date.now()+'.jpg';addItem(url,name);let a=document.createElement('a');a.href=url;a.download=name;a.click();status('Fotografie salvată.')}catch(e){status(e.message)}};
+$('record').onclick=()=>{try{let c=canvasFrame(),ctx=c.getContext('2d');let draw=()=>{if(recorder&&recorder.state==='recording'){ctx.filter=video.style.filter;ctx.drawImage(video,0,0,c.width,c.height);requestAnimationFrame(draw)}};let out=c.captureStream(24);recorder=new MediaRecorder(out,{mimeType:MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm'});chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{let blob=new Blob(chunks,{type:'video/webm'}),url=URL.createObjectURL(blob),name='blackeye-'+Date.now()+'.webm';addItem(url,name);let a=document.createElement('a');a.href=url;a.download=name;a.click();status('Înregistrare salvată.')};recorder.start();draw();$('record').disabled=true;status('Înregistrare în curs… apasă Oprește.')}catch(e){status('Înregistrarea nu este disponibilă: '+e.message)}};
+$('stop').addEventListener('click',()=>{if(recorder&&recorder.state==='recording'){recorder.stop();$('record').disabled=false}});
+setInterval(()=>$('clock').textContent='LIVE · '+new Date().toLocaleTimeString('ro-RO'),1000);
+let installEvent;$('install').onclick=async()=>{if(installEvent){installEvent.prompt();await installEvent.userChoice;installEvent=null;$('install').hidden=true}};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>

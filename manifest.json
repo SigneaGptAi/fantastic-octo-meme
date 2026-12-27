@@ -1,0 +1,10 @@
+{
+  "name": "BlackEye OS",
+  "short_name": "BlackEye",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#080d0a",
+  "theme_color": "#080d0a",
+  "description": "Aplicație web pentru cameră, captură și observare.",
+  "icons": []
+}
